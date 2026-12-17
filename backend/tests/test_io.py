@@ -56,14 +56,14 @@ def test_fetch_forecast_makes_one_batched_call():
 
 def test_fetch_route_parses_osrm():
     data = {"code": "Ok", "routes": [{"distance": 493000, "geometry": {"coordinates": [[77, 28], [80, 26]]}}]}
-    route = fetch_route((28, 77), (26, 80), fetch=lambda url: data)
+    route = fetch_route([(28, 77), (26, 80)], fetch=lambda url: data)
     assert route.distance_km == 493
     assert route.coords_lonlat == [[77, 28], [80, 26]]
 
 
 def test_fetch_route_no_route():
     with pytest.raises(RouteNotFound):
-        fetch_route((28, 77), (26, 80), fetch=lambda url: {"code": "NoRoute", "routes": []})
+        fetch_route([(28, 77), (26, 80)], fetch=lambda url: {"code": "NoRoute", "routes": []})
 
 
 class FakeResponse(io.BytesIO):

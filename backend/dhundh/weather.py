@@ -5,7 +5,7 @@ After this one call, scoring any number of candidate departures is pure arithmet
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Sequence
 from urllib.parse import urlencode
 
@@ -14,6 +14,7 @@ from .geo import RoutePoint
 from .http_client import JsonGetter, UpstreamError, get_json
 
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+OPEN_METEO_HISTORICAL_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
 HOURLY_VARS = ("visibility", "relative_humidity_2m", "wind_speed_10m", "temperature_2m", "dew_point_2m")
 # 24 h of candidate departures + up to ~15 h of driving, plus slack: 3 days.
 FORECAST_DAYS = 3
@@ -41,21 +42,36 @@ class RouteForecast:
 
 
 def fetch_forecast(points: Sequence[RoutePoint], fetch: JsonGetter = get_json) -> RouteForecast:
+    """Live forecast: the next FORECAST_DAYS days, hourly."""
+    query = _base_query(points) | {"forecast_days": FORECAST_DAYS}
+    return parse_open_meteo(fetch(f"{OPEN_METEO_FORECAST_URL}?{urlencode(query)}"), expected_points=len(points))
+
+
+def fetch_historical(points: Sequence[RoutePoint], start: date, end: date,
+                     fetch: JsonGetter = get_json) -> RouteForecast:
+    """Archived model forecasts for past UTC dates [start, end], for replaying a past night.
+
+    Uses the historical *forecast* archive, not ERA5 reanalysis, because ERA5 has no visibility.
+    """
+    if end < start:
+        raise ValueError("end date is before start date")
+    query = _base_query(points) | {"start_date": start.isoformat(), "end_date": end.isoformat()}
+    return parse_open_meteo(fetch(f"{OPEN_METEO_HISTORICAL_URL}?{urlencode(query)}"), expected_points=len(points))
+
+
+def _base_query(points: Sequence[RoutePoint]) -> dict[str, str]:
     if not points:
         raise ValueError("no route points to forecast")
     if len(points) > MAX_POINTS_PER_CALL:
         raise ValueError(f"route too long: {len(points)} points (max {MAX_POINTS_PER_CALL})")
-
-    query = urlencode({
+    return {
         "latitude": ",".join(f"{p.lat:.4f}" for p in points),
         "longitude": ",".join(f"{p.lon:.4f}" for p in points),
         "hourly": ",".join(HOURLY_VARS),
-        "forecast_days": FORECAST_DAYS,
         "timezone": "GMT",
         "timeformat": "unixtime",
         "wind_speed_unit": "kmh",
-    })
-    return parse_open_meteo(fetch(f"{OPEN_METEO_FORECAST_URL}?{query}"), expected_points=len(points))
+    }
 
 
 def parse_open_meteo(payload: Any, expected_points: int) -> RouteForecast:

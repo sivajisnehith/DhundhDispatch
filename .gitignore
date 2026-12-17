@@ -29,3 +29,6 @@ amplify/#current-cloud-backend/
 Thumbs.db
 .vscode/
 .idea/
+
+# Generated deploy artifact
+backend/packaged.yaml

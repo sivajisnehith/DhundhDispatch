@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Sequence
 
 from .http_client import JsonGetter, UpstreamError, get_json
 
@@ -18,12 +19,15 @@ class Route:
     coords_lonlat: list[list[float]]  # GeoJSON order: [lon, lat]
 
 
-def fetch_route(origin: tuple[float, float], destination: tuple[float, float],
-                fetch: JsonGetter = get_json) -> Route:
-    """Route between two (lat, lon) pairs."""
-    (olat, olon), (dlat, dlon) = origin, destination
-    url = (f"{OSRM_BASE_URL}/{olon:.5f},{olat:.5f};{dlon:.5f},{dlat:.5f}"
-           "?overview=full&geometries=geojson&alternatives=false&steps=false")
+MAX_WAYPOINTS = 6  # origin + up to 4 via points + destination
+
+
+def fetch_route(waypoints: Sequence[tuple[float, float]], fetch: JsonGetter = get_json) -> Route:
+    """Driving route through (lat, lon) waypoints in order: origin, any via points, destination."""
+    if not 2 <= len(waypoints) <= MAX_WAYPOINTS:
+        raise ValueError(f"route needs 2 to {MAX_WAYPOINTS} waypoints, got {len(waypoints)}")
+    path = ";".join(f"{lon:.5f},{lat:.5f}" for lat, lon in waypoints)
+    url = f"{OSRM_BASE_URL}/{path}?overview=full&geometries=geojson&alternatives=false&steps=false"
     data = fetch(url)
 
     if not isinstance(data, dict) or data.get("code") != "Ok" or not data.get("routes"):

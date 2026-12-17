@@ -16,7 +16,16 @@ python -m dhundh plan --from Delhi --to Lucknow --depart "2026-12-18 02:00"
 python -m dhundh plan --from Ludhiana --to Delhi --depart "2026-12-18 05:00" --speed 45 --latest-arrival "2026-12-18 16:00"
 ```
 
-Times are IST. Cities come from the fog-belt hub list in `dhundh/hubs.py`.
+Times are IST. Cities come from the fog-belt hub list in `dhundh/hubs.py`. Add `--via Agra`
+(repeatable) to force the route through a hub.
+
+Replay a past night on archived forecasts (default: Delhi → Agra, 16 Dec 2025, the Mathura
+Yamuna Expressway pile-up night), as the dispatcher would have seen it at 6 PM the evening before:
+
+```bash
+python -m dhundh replay
+python -m dhundh replay --from Delhi --to Agra --depart "2025-12-16 02:00"
+```
 
 How it works:
 1. Driving route from the public OSRM server, split into 25 km stretches (`route.py`, `geo.py`).
@@ -34,6 +43,23 @@ cd backend
 python -m pytest -q
 ```
 
-## AWS
+## HTTP API (AWS Lambda)
 
-Use the `dhundh` AWS CLI profile (region `ap-south-1`) for all deploys: `--profile dhundh`.
+`dhundh/handler.py` serves an API Gateway HTTP API; `backend/template.yaml` defines the API,
+Lambda (Python 3.12) and DynamoDB tables. Errors are RFC 9457 `application/problem+json`.
+
+| Route | Body |
+|---|---|
+| `GET /hubs` | – |
+| `POST /plan` | `{"from": "Delhi", "to": "Lucknow", "via": ["Agra"], "depart": "2026-12-18T02:00", "speedKmh": 40, "latestArrival": null}` |
+| `POST /replay` | same body, with a past `depart` (at least 3 days ago) |
+
+Times without an offset are IST.
+
+Deploy (plain AWS CLI, no SAM CLI needed):
+
+```bash
+cd backend
+aws cloudformation package --template-file template.yaml --s3-bucket <bucket> --output-template-file packaged.yaml --profile dhundh
+aws cloudformation deploy --template-file packaged.yaml --stack-name dhundh --capabilities CAPABILITY_IAM --profile dhundh
+```

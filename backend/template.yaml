@@ -1,0 +1,84 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: DhundhDispatch fog engine (HTTP API + Lambda + DynamoDB)
+
+# Deploy with plain AWS CLI (no SAM CLI needed):
+#   aws cloudformation package --template-file template.yaml --s3-bucket <bucket> \
+#       --output-template-file packaged.yaml --profile dhundh
+#   aws cloudformation deploy --template-file packaged.yaml --stack-name dhundh \
+#       --capabilities CAPABILITY_IAM --profile dhundh
+
+Parameters:
+  AllowedOrigin:
+    Type: String
+    Default: "*"
+    Description: Frontend origin allowed by CORS (set to the Amplify URL once it exists)
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    MemorySize: 512
+    Environment:
+      Variables:
+        LOG_LEVEL: INFO
+
+Resources:
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref AllowedOrigin]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [Content-Type]
+        MaxAge: 3600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  FogEngineFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./  # the backend folder, so the zip root contains the dhundh package
+      Handler: dhundh.handler.lambda_handler
+      Timeout: 29  # API Gateway HTTP APIs cap integrations at 30 s
+      Environment:
+        Variables:
+          TRIPS_TABLE: !Ref TripsTable
+          SUBSCRIPTIONS_TABLE: !Ref SubscriptionsTable
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref TripsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref SubscriptionsTable}
+      Events:
+        Hubs:   {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Method: GET,  Path: /hubs}}
+        Plan:   {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Method: POST, Path: /plan}}
+        Replay: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Method: POST, Path: /replay}}
+
+  FogEngineLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${FogEngineFunction}
+      RetentionInDays: 14
+
+  TripsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: tripId, AttributeType: S}]
+      KeySchema: [{AttributeName: tripId, KeyType: HASH}]
+
+  SubscriptionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: tripId, AttributeType: S}
+        - {AttributeName: contact, AttributeType: S}
+      KeySchema:
+        - {AttributeName: tripId, KeyType: HASH}
+        - {AttributeName: contact, KeyType: RANGE}
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the fog engine API
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
