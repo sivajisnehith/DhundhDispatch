@@ -1,0 +1,31 @@
+# Secrets — never commit
+*accessKeys*.csv
+*credentials*
+.env
+.env.*
+!.env.example
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node / frontend
+node_modules/
+dist/
+build/
+
+# AWS / tooling
+.aws-sam/
+cdk.out/
+amplify/#current-cloud-backend/
+.amplify/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
